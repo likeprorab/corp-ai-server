@@ -1,0 +1,30 @@
+# Секреты и локальные настройки
+.env
+.env.*
+!.env.example
+
+# Данные эксплуатации и резервные копии
+data/
+backups/
+*.tar.gz
+*.tar.gz.partial
+*.sha256
+
+# TLS и локальный CA
+tls/
+caddy-root.crt
+*.pem
+
+# Файлы, создаваемые установщиком на сервере
+compose.yaml
+Caddyfile
+manage.sh
+load-test.py
+1c-rag.Dockerfile
+1c-rag/
+src/
+
+# Служебные файлы
+__pycache__/
+*.pyc
+.DS_Store
