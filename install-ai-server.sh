@@ -19,6 +19,11 @@ QDRANT_IMAGE="${QDRANT_IMAGE:-qdrant/qdrant:v1.20.4}"
 CADDY_IMAGE="${CADDY_IMAGE:-caddy:2.11.9}"
 DOCLING_IMAGE="${DOCLING_IMAGE:-quay.io/docling-project/docling-serve:v1.43.0}"
 TIKA_IMAGE="${TIKA_IMAGE:-apache/tika:4.3.0-1-full}"
+PORTAINER_IMAGE="${PORTAINER_IMAGE:-portainer/portainer-ce:2.45.6}"
+OPEN_TERMINAL_IMAGE="${OPEN_TERMINAL_IMAGE:-ghcr.io/open-webui/open-terminal:0.19.4}"
+OPEN_TERMINAL_VERSION="${OPEN_TERMINAL_VERSION:-0.19.4}"
+ONESCRIPT_DOWNLOAD_URL="${ONESCRIPT_DOWNLOAD_URL:-https://github.com/EvilBeaver/OneScript/releases/download/v2.2.0/OneScript-2.2.0-linux-x64.zip}"
+ONESCRIPT_SHA256="${ONESCRIPT_SHA256:-3b3b0a96e141d6758b74cbf492d5e5c11823bfd92318caff1aaa19bd500f1df7}"
 RAG_1C_QDRANT_IMAGE="${RAG_1C_QDRANT_IMAGE:-qdrant/qdrant:v1.13.2}"
 RAG_AGENT_COMMIT="${RAG_AGENT_COMMIT:-3dc164c023431069db708777ea7c1f1fc73082eb}"
 RAG_AGENT_SHORT_COMMIT="${RAG_AGENT_SHORT_COMMIT:-${RAG_AGENT_COMMIT:0:12}}"
@@ -41,6 +46,16 @@ TIMEZONE="${TIMEZONE:-Europe/Moscow}"
 RAG_EMBEDDING_MODEL="${RAG_EMBEDDING_MODEL:-intfloat/multilingual-e5-large}"
 INSTALL_NVIDIA_DRIVER="${INSTALL_NVIDIA_DRIVER:-1}"
 ENABLE_BACKUP_TIMER="${ENABLE_BACKUP_TIMER:-1}"
+ENABLE_DOCLING="${ENABLE_DOCLING:-1}"
+ENABLE_TIKA="${ENABLE_TIKA:-1}"
+ENABLE_PORTAINER="${ENABLE_PORTAINER:-0}"
+ENABLE_OPEN_TERMINAL="${ENABLE_OPEN_TERMINAL:-0}"
+ONEC_PLATFORM_ENABLED="${ONEC_PLATFORM_ENABLED:-0}"
+PORTAINER_BIND_IP="${PORTAINER_BIND_IP:-127.0.0.1}"
+PORTAINER_PORT="${PORTAINER_PORT:-9443}"
+OPEN_TERMINAL_CPUS="${OPEN_TERMINAL_CPUS:-2}"
+OPEN_TERMINAL_MEMORY="${OPEN_TERMINAL_MEMORY:-8g}"
+OPEN_TERMINAL_PIDS_LIMIT="${OPEN_TERMINAL_PIDS_LIMIT:-512}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 READY_TIMEOUT="${READY_TIMEOUT:-3600}"
 WAIT_READY="${WAIT_READY:-1}"
@@ -72,7 +87,9 @@ usage() {
   AI_DOMAIN, ADMIN_EMAIL, MODEL_ID, MAX_MODEL_LEN, MAX_NUM_SEQS,
   VLLM_IMAGE, OPEN_WEBUI_IMAGE, QDRANT_IMAGE, CADDY_IMAGE,
   DOCLING_IMAGE, TIKA_IMAGE, RAG_1C_QDRANT_IMAGE, RAG_AGENT_COMMIT,
-  TLS_MODE=internal|custom, ALLOWED_CIDRS, INSTALL_DIR,
+  PORTAINER_IMAGE, OPEN_TERMINAL_IMAGE, ONEC_PLATFORM_ENABLED=0|1,
+  ENABLE_DOCLING=0|1, ENABLE_TIKA=0|1, ENABLE_PORTAINER=0|1,
+  ENABLE_OPEN_TERMINAL=0|1, TLS_MODE=internal|custom, ALLOWED_CIDRS, INSTALL_DIR,
   INSTALL_NVIDIA_DRIVER=0|1, ENABLE_BACKUP_TIMER=0|1.
 
 После первого запуска параметры изменяются в /srv/ai-server/.env.
@@ -197,6 +214,28 @@ env_default() {
   grep -q "^${key}=" "${INSTALL_DIR}/.env" || printf '%s=%s\n' "${key}" "${value}" >> "${INSTALL_DIR}/.env"
 }
 
+env_set() {
+  local key="$1" value="$2"
+  if grep -q "^${key}=" "${INSTALL_DIR}/.env"; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "${INSTALL_DIR}/.env"
+  else
+    printf '%s=%s\n' "${key}" "${value}" >> "${INSTALL_DIR}/.env"
+  fi
+}
+
+sync_compose_profiles() {
+  local profiles=()
+  [[ "${ENABLE_DOCLING}" == "1" ]] && profiles+=(docling)
+  [[ "${ENABLE_TIKA}" == "1" ]] && profiles+=(tika)
+  [[ "${ENABLE_PORTAINER}" == "1" ]] && profiles+=(admin)
+  [[ "${ENABLE_OPEN_TERMINAL}" == "1" ]] && profiles+=(agent-exec)
+  local joined=""
+  local IFS=,
+  joined="${profiles[*]}"
+  env_set COMPOSE_PROFILES "${joined}"
+  export COMPOSE_PROFILES
+}
+
 env_secret() {
   local key="$1"
   grep -q "^${key}=" "${INSTALL_DIR}/.env" || printf '%s=%s\n' "${key}" "$(random_hex 32)" >> "${INSTALL_DIR}/.env"
@@ -206,6 +245,21 @@ add_upgrade_defaults() {
   # Дополняем .env прежних версий, не меняя существующие значения и секреты.
   env_default DOCLING_IMAGE "${DOCLING_IMAGE}"
   env_default TIKA_IMAGE "${TIKA_IMAGE}"
+  env_default PORTAINER_IMAGE "${PORTAINER_IMAGE}"
+  env_default OPEN_TERMINAL_IMAGE "${OPEN_TERMINAL_IMAGE}"
+  env_default OPEN_TERMINAL_VERSION "${OPEN_TERMINAL_VERSION}"
+  env_default ONESCRIPT_DOWNLOAD_URL "${ONESCRIPT_DOWNLOAD_URL}"
+  env_default ONESCRIPT_SHA256 "${ONESCRIPT_SHA256}"
+  env_default ENABLE_DOCLING "${ENABLE_DOCLING}"
+  env_default ENABLE_TIKA "${ENABLE_TIKA}"
+  env_default ENABLE_PORTAINER "${ENABLE_PORTAINER}"
+  env_default ENABLE_OPEN_TERMINAL "${ENABLE_OPEN_TERMINAL}"
+  env_default ONEC_PLATFORM_ENABLED "${ONEC_PLATFORM_ENABLED}"
+  env_default PORTAINER_BIND_IP "${PORTAINER_BIND_IP}"
+  env_default PORTAINER_PORT "${PORTAINER_PORT}"
+  env_default OPEN_TERMINAL_CPUS "${OPEN_TERMINAL_CPUS}"
+  env_default OPEN_TERMINAL_MEMORY "${OPEN_TERMINAL_MEMORY}"
+  env_default OPEN_TERMINAL_PIDS_LIMIT "${OPEN_TERMINAL_PIDS_LIMIT}"
   env_default RAG_1C_QDRANT_IMAGE "${RAG_1C_QDRANT_IMAGE}"
   env_default RAG_AGENT_COMMIT "${RAG_AGENT_COMMIT}"
   env_default RAG_AGENT_SHORT_COMMIT "${RAG_AGENT_COMMIT:0:12}"
@@ -215,6 +269,7 @@ add_upgrade_defaults() {
   env_default RAG_1C_HTTP_USERNAME "${RAG_1C_HTTP_USERNAME}"
   env_default RAG_1C_HTTP_PASSWORD "${RAG_1C_HTTP_PASSWORD}"
   env_secret DOCLING_API_KEY
+  env_secret OPEN_TERMINAL_API_KEY
   env_secret RAG_1C_QDRANT_API_KEY
   env_secret RAG_MCP_TOKEN
 }
@@ -246,6 +301,21 @@ QDRANT_IMAGE=${QDRANT_IMAGE}
 CADDY_IMAGE=${CADDY_IMAGE}
 DOCLING_IMAGE=${DOCLING_IMAGE}
 TIKA_IMAGE=${TIKA_IMAGE}
+PORTAINER_IMAGE=${PORTAINER_IMAGE}
+OPEN_TERMINAL_IMAGE=${OPEN_TERMINAL_IMAGE}
+OPEN_TERMINAL_VERSION=${OPEN_TERMINAL_VERSION}
+ONESCRIPT_DOWNLOAD_URL=${ONESCRIPT_DOWNLOAD_URL}
+ONESCRIPT_SHA256=${ONESCRIPT_SHA256}
+ENABLE_DOCLING=${ENABLE_DOCLING}
+ENABLE_TIKA=${ENABLE_TIKA}
+ENABLE_PORTAINER=${ENABLE_PORTAINER}
+ENABLE_OPEN_TERMINAL=${ENABLE_OPEN_TERMINAL}
+ONEC_PLATFORM_ENABLED=${ONEC_PLATFORM_ENABLED}
+PORTAINER_BIND_IP=${PORTAINER_BIND_IP}
+PORTAINER_PORT=${PORTAINER_PORT}
+OPEN_TERMINAL_CPUS=${OPEN_TERMINAL_CPUS}
+OPEN_TERMINAL_MEMORY=${OPEN_TERMINAL_MEMORY}
+OPEN_TERMINAL_PIDS_LIMIT=${OPEN_TERMINAL_PIDS_LIMIT}
 RAG_1C_QDRANT_IMAGE=${RAG_1C_QDRANT_IMAGE}
 RAG_AGENT_COMMIT=${RAG_AGENT_COMMIT}
 RAG_AGENT_SHORT_COMMIT=${RAG_AGENT_SHORT_COMMIT}
@@ -269,6 +339,7 @@ HF_TOKEN=
 VLLM_API_KEY=$(random_hex 32)
 QDRANT_API_KEY=$(random_hex 32)
 DOCLING_API_KEY=$(random_hex 32)
+OPEN_TERMINAL_API_KEY=$(random_hex 32)
 RAG_1C_QDRANT_API_KEY=$(random_hex 32)
 RAG_MCP_TOKEN=$(random_hex 32)
 WEBUI_SECRET_KEY=$(random_hex 32)
@@ -296,10 +367,23 @@ validate_config() {
   [[ "${GPU_MEMORY_UTILIZATION}" =~ ^0\.[0-9]+$|^1\.0$ ]] || die "GPU_MEMORY_UTILIZATION: число от 0 до 1, например 0.90."
   [[ "${ALLOWED_CIDRS}" =~ ^[0-9A-Fa-f:./[:space:]]+$ ]] || die "ALLOWED_CIDRS содержит недопустимые символы."
   [[ "${TLS_MODE}" == "internal" || "${TLS_MODE}" == "custom" ]] || die "TLS_MODE должен быть internal или custom."
+  local flag
+  for flag in ENABLE_DOCLING ENABLE_TIKA ENABLE_PORTAINER ENABLE_OPEN_TERMINAL ONEC_PLATFORM_ENABLED; do
+    [[ "${!flag}" == "0" || "${!flag}" == "1" ]] || die "${flag} должен быть 0 или 1."
+  done
+  [[ "${PORTAINER_PORT}" =~ ^[0-9]+$ && "${OPEN_TERMINAL_PIDS_LIMIT}" =~ ^[0-9]+$ ]] || die "PORTAINER_PORT и OPEN_TERMINAL_PIDS_LIMIT должны быть целыми числами."
+  [[ "${PORTAINER_BIND_IP}" =~ ^[0-9A-Fa-f:.]+$ ]] || die "PORTAINER_BIND_IP содержит недопустимые символы."
+  [[ "${OPEN_TERMINAL_VERSION}" =~ ^[A-Za-z0-9._-]+$ ]] || die "OPEN_TERMINAL_VERSION содержит недопустимые символы."
+  [[ "${ONESCRIPT_SHA256}" =~ ^[0-9a-f]{64}$ ]] || die "ONESCRIPT_SHA256 должен содержать SHA-256 дистрибутива."
+  [[ "${ONEC_PLATFORM_ENABLED}" == "0" || "${ENABLE_OPEN_TERMINAL}" == "1" ]] || die "ONEC_PLATFORM_ENABLED=1 требует ENABLE_OPEN_TERMINAL=1."
+  if [[ "${ONEC_PLATFORM_ENABLED}" == "1" ]]; then
+    compgen -G "${INSTALL_DIR}/open-terminal/vendor/*.deb" >/dev/null ||       die "Поместите DEB-пакеты платформы 1С в ${INSTALL_DIR}/open-terminal/vendor/."
+  fi
   [[ "${RAG_AGENT_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || die "RAG_AGENT_COMMIT должен содержать полный 40-символьный SHA коммита."
   [[ "${RAG_AGENT_SHORT_COMMIT}" =~ ^[A-Za-z0-9._-]+$ ]] || die "RAG_AGENT_SHORT_COMMIT содержит недопустимые символы."
   [[ "${RAG_1C_BACKEND}" == "none" || "${RAG_1C_BACKEND}" == "http" ]] || die "RAG_1C_BACKEND должен быть none или http."
-  [[ -n "${DOCLING_API_KEY}" && -n "${RAG_1C_QDRANT_API_KEY}" && -n "${RAG_MCP_TOKEN}" ]] || die "Новые ключи OCR/Qdrant/MCP не должны быть пустыми."
+  [[ -n "${DOCLING_API_KEY}" && -n "${OPEN_TERMINAL_API_KEY}" && -n "${RAG_1C_QDRANT_API_KEY}" && -n "${RAG_MCP_TOKEN}" ]] || die "Новые ключи OCR/Open Terminal/Qdrant/MCP не должны быть пустыми."
+  sync_compose_profiles
   if [[ "${TLS_MODE}" == "custom" ]]; then
     [[ -s "${INSTALL_DIR}/tls/fullchain.pem" && -s "${INSTALL_DIR}/tls/privkey.pem" ]] || \
       die "Для TLS_MODE=custom поместите сертификат и ключ в ${INSTALL_DIR}/tls/fullchain.pem и privkey.pem."
@@ -434,6 +518,42 @@ PY
   chmod 600 "${INSTALL_DIR}/1c-rag/config.yaml"
 }
 
+render_open_terminal() {
+  mkdir -p "${INSTALL_DIR}/open-terminal/vendor"
+  cat > "${INSTALL_DIR}/open-terminal/Dockerfile" <<'EOF'
+ARG OPEN_TERMINAL_IMAGE
+FROM ${OPEN_TERMINAL_IMAGE} AS base
+
+USER root
+ARG ONESCRIPT_DOWNLOAD_URL
+ARG ONESCRIPT_SHA256
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl unzip tzdata libicu-dev \
+    && curl -fL --retry 3 "${ONESCRIPT_DOWNLOAD_URL}" -o /tmp/onescript.zip \
+    && echo "${ONESCRIPT_SHA256}  /tmp/onescript.zip" | sha256sum -c - \
+    && mkdir -p /opt/onescript \
+    && unzip -q /tmp/onescript.zip -d /opt/onescript \
+    && chmod 755 /opt/onescript/bin/oscript \
+    && ln -sf /opt/onescript/bin/oscript /usr/local/bin/oscript \
+    && rm -f /tmp/onescript.zip \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+ENV PATH="/opt/onescript/bin:${PATH}"
+USER user
+
+FROM base AS with-1c
+USER root
+COPY vendor/*.deb /tmp/onec/
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends /tmp/onec/*.deb \
+    && rm -rf /tmp/onec /var/lib/apt/lists/* \
+    && apt-get clean
+USER user
+EOF
+}
+
 render_compose() {
   cat > "${INSTALL_DIR}/compose.yaml" <<'EOF'
 name: corp-ai
@@ -517,9 +637,8 @@ services:
     depends_on:
       - vllm
       - qdrant
-      - docling
-      - tika
       - 1c-rag
+__DOCUMENT_DEPENDS__
     environment:
       WEBUI_URL: ${WEBUI_URL}
       WEBUI_NAME: Корпоративный ИИ
@@ -558,13 +677,7 @@ services:
       QDRANT_API_KEY: ${QDRANT_API_KEY}
       ENABLE_QDRANT_MULTITENANCY_MODE: "true"
       RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL}
-      CONTENT_EXTRACTION_ENGINE: docling
-      DOCLING_SERVER_URL: http://docling:5001
-      DOCLING_API_KEY: ${DOCLING_API_KEY}
-      DOCLING_API_TIMEOUT: "600"
-      DOCLING_PARAMS: '{"do_ocr":true,"force_ocr":false,"ocr_engine":"easyocr","ocr_lang":["ru","en"],"table_mode":"accurate","pipeline":"standard"}'
-      TIKA_SERVER_URL: http://tika:9998
-      TIKA_SERVER_VERSION: "4"
+__DOCUMENT_ENV__
       RAG_TOP_K: "5"
       CHUNK_SIZE: "1000"
       CHUNK_OVERLAP: "150"
@@ -589,10 +702,11 @@ services:
       timeout: 10s
       retries: 5
       start_period: 3m
-    networks: [ai-internal]
+    networks: [ai-internal, agent-exec]
     logging: *default-logging
 
   docling:
+    profiles: [docling]
     image: ${DOCLING_IMAGE}
     restart: unless-stopped
     environment:
@@ -616,6 +730,7 @@ services:
     logging: *default-logging
 
   tika:
+    profiles: [tika]
     image: ${TIKA_IMAGE}
     restart: unless-stopped
     security_opt:
@@ -684,6 +799,52 @@ services:
     networks: [ai-internal]
     logging: *default-logging
 
+  portainer:
+    profiles: [admin]
+    image: ${PORTAINER_IMAGE}
+    restart: unless-stopped
+    ports:
+      - "${PORTAINER_BIND_IP}:${PORTAINER_PORT}:9443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data/portainer:/data
+    security_opt:
+      - no-new-privileges:true
+    networks: [ai-internal]
+    logging: *default-logging
+
+  open-terminal:
+    profiles: [agent-exec]
+    build:
+      context: ./open-terminal
+      dockerfile: Dockerfile
+      target: __OPEN_TERMINAL_TARGET__
+      args:
+        OPEN_TERMINAL_IMAGE: ${OPEN_TERMINAL_IMAGE}
+        ONESCRIPT_DOWNLOAD_URL: ${ONESCRIPT_DOWNLOAD_URL}
+        ONESCRIPT_SHA256: ${ONESCRIPT_SHA256}
+    image: corp-ai/open-terminal:${OPEN_TERMINAL_VERSION}
+    pull_policy: build
+    restart: unless-stopped
+    environment:
+      OPEN_TERMINAL_API_KEY: ${OPEN_TERMINAL_API_KEY}
+    volumes:
+      - ./data/open-terminal:/home/user
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cpus: ${OPEN_TERMINAL_CPUS}
+    mem_limit: ${OPEN_TERMINAL_MEMORY}
+    pids_limit: ${OPEN_TERMINAL_PIDS_LIMIT}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/openapi.json"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 2m
+    networks: [agent-exec]
+    logging: *default-logging
+
   caddy:
     image: ${CADDY_IMAGE}
     restart: unless-stopped
@@ -709,7 +870,44 @@ services:
 networks:
   ai-internal:
     driver: bridge
+  agent-exec:
+    driver: bridge
+    internal: true
 EOF
+  python3 - "${INSTALL_DIR}/compose.yaml" <<'PY'
+import os
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding='utf-8')
+depends = []
+document_env = []
+if os.environ.get('ENABLE_DOCLING', '1') == '1':
+    depends.append('      - docling')
+    document_env.extend([
+        '      CONTENT_EXTRACTION_ENGINE: docling',
+        '      DOCLING_SERVER_URL: http://docling:5001',
+        '      DOCLING_API_KEY: ${DOCLING_API_KEY}',
+        '      DOCLING_API_TIMEOUT: "600"',
+        "      DOCLING_PARAMS: '{\"do_ocr\":true,\"force_ocr\":false,\"ocr_engine\":\"easyocr\",\"ocr_lang\":[\"ru\",\"en\"],\"table_mode\":\"accurate\",\"pipeline\":\"standard\"}'",
+    ])
+if os.environ.get('ENABLE_TIKA', '1') == '1':
+    depends.append('      - tika')
+    if not document_env:
+        document_env.append('      CONTENT_EXTRACTION_ENGINE: tika')
+    document_env.extend([
+        '      TIKA_SERVER_URL: http://tika:9998',
+        '      TIKA_SERVER_VERSION: "4"',
+    ])
+if not document_env:
+    document_env.append('      CONTENT_EXTRACTION_ENGINE: ""')
+text = text.replace('__DOCUMENT_DEPENDS__', '\n'.join(depends))
+text = text.replace('__DOCUMENT_ENV__', '\n'.join(document_env))
+target = 'with-1c' if os.environ.get('ONEC_PLATFORM_ENABLED', '0') == '1' else 'base'
+text = text.replace('__OPEN_TERMINAL_TARGET__', target)
+path.write_text(text, encoding='utf-8')
+PY
 }
 
 render_caddyfile() {
@@ -773,6 +971,12 @@ log() { printf '\n[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 die() { printf '\n[ОШИБКА] %s\n' "$*" >&2; exit 1; }
 dc() { docker compose --env-file .env -f compose.yaml "$@"; }
 
+build_optional_services() {
+  if [[ "${ENABLE_OPEN_TERMINAL:-0}" == "1" ]]; then
+    dc build open-terminal
+  fi
+}
+
 local_url() {
   local path="$1"
   printf 'https://%s%s' "${AI_DOMAIN}" "${path}"
@@ -811,17 +1015,31 @@ agent_health() {
   dc exec -T 1c-rag python -c "import socket; s=socket.create_connection(('127.0.0.1',8100),5); s.close()" >/dev/null 2>&1
 }
 
+open_terminal_health() {
+  dc exec -T open-webui python3 -c "import urllib.request; urllib.request.urlopen('http://open-terminal:8000/openapi.json',timeout=10)" >/dev/null 2>&1
+}
+
 supporting_services_ready() {
-  qdrant_health && qdrant_1c_health && docling_health && tika_health && agent_health
+  qdrant_health && qdrant_1c_health && agent_health || return 1
+  if [[ "${ENABLE_DOCLING:-1}" == "1" ]]; then docling_health || return 1; fi
+  if [[ "${ENABLE_TIKA:-1}" == "1" ]]; then tika_health || return 1; fi
+  if [[ "${ENABLE_OPEN_TERMINAL:-0}" == "1" ]]; then open_terminal_health || return 1; fi
 }
 
 test_document_services() {
-  log "Проверяю Qdrant, Docling и Tika во внутренней Docker-сети."
+  log "Проверяю Qdrant и включённые сервисы обработки документов."
   qdrant_health || die 'Qdrant Open WebUI не отвечает.'
   qdrant_1c_health || die 'Qdrant агента 1С не отвечает.'
-  docling_health || die 'Docling не отвечает или отклоняет X-Api-Key.'
-  tika_health || die 'Tika не отвечает.'
-  echo 'Qdrant, Docling и Tika: OK'
+  if [[ "${ENABLE_DOCLING:-1}" == "1" ]]; then
+    docling_health || die 'Docling не отвечает или отклоняет X-Api-Key.'
+  fi
+  if [[ "${ENABLE_TIKA:-1}" == "1" ]]; then
+    tika_health || die 'Tika не отвечает.'
+  fi
+  if [[ "${ENABLE_OPEN_TERMINAL:-0}" == "1" ]]; then
+    open_terminal_health || die 'Open Terminal не отвечает из Open WebUI.'
+  fi
+  echo 'Qdrant и включённые сервисы документов: OK'
 }
 
 test_1c_mcp() {
@@ -878,10 +1096,18 @@ warn_last_logs() {
   dc logs --tail=40 vllm >&2 || true
   printf '\n--- Последние сообщения Open WebUI ---\n' >&2
   dc logs --tail=30 open-webui >&2 || true
-  printf '\n--- Последние сообщения Docling ---\n' >&2
-  dc logs --tail=20 docling >&2 || true
-  printf '\n--- Последние сообщения Tika ---\n' >&2
-  dc logs --tail=20 tika >&2 || true
+  if [[ "${ENABLE_DOCLING:-1}" == "1" ]]; then
+    printf '\n--- Последние сообщения Docling ---\n' >&2
+    dc logs --tail=20 docling >&2 || true
+  fi
+  if [[ "${ENABLE_TIKA:-1}" == "1" ]]; then
+    printf '\n--- Последние сообщения Tika ---\n' >&2
+    dc logs --tail=20 tika >&2 || true
+  fi
+  if [[ "${ENABLE_OPEN_TERMINAL:-0}" == "1" ]]; then
+    printf '\n--- Последние сообщения Open Terminal ---\n' >&2
+    dc logs --tail=20 open-terminal >&2 || true
+  fi
   printf '\n--- Последние сообщения 1C RAG Agent ---\n' >&2
   dc logs --tail=30 1c-rag >&2 || true
   printf '\n--- Последние сообщения Caddy ---\n' >&2
@@ -899,9 +1125,25 @@ status() {
   printf '\n--- Внутренние сервисы ---\n'
   if qdrant_health; then echo 'Qdrant Open WebUI: OK'; else echo 'Qdrant Open WebUI: не отвечает'; fi
   if qdrant_1c_health; then echo 'Qdrant 1C RAG: OK'; else echo 'Qdrant 1C RAG: не отвечает'; fi
-  if docling_health; then echo 'Docling: OK'; else echo 'Docling: не отвечает'; fi
-  if tika_health; then echo 'Tika: OK'; else echo 'Tika: не отвечает'; fi
+  if [[ "${ENABLE_DOCLING:-1}" == "1" ]]; then
+    if docling_health; then echo 'Docling: OK'; else echo 'Docling: не отвечает'; fi
+  else
+    echo 'Docling: отключён'
+  fi
+  if [[ "${ENABLE_TIKA:-1}" == "1" ]]; then
+    if tika_health; then echo 'Tika: OK'; else echo 'Tika: не отвечает'; fi
+  else
+    echo 'Tika: отключён'
+  fi
   if agent_health; then echo 'MCP 1C RAG: порт отвечает'; else echo 'MCP 1C RAG: не отвечает'; fi
+  if [[ "${ENABLE_OPEN_TERMINAL:-0}" == "1" ]]; then
+    if open_terminal_health; then echo 'Open Terminal: OK'; else echo 'Open Terminal: не отвечает'; fi
+  else
+    echo 'Open Terminal: отключён'
+  fi
+  if [[ "${ENABLE_PORTAINER:-0}" == "1" ]]; then
+    echo "Portainer: https://${PORTAINER_BIND_IP}:${PORTAINER_PORT} (только администратор)"
+  fi
 }
 
 test_api() {
@@ -922,27 +1164,33 @@ test_api() {
 
 backup() {
   local backup_dir timestamp target tmp
+  local optional=()
+  [[ "${ENABLE_DOCLING:-1}" == "1" ]] && optional+=(docling)
+  [[ "${ENABLE_TIKA:-1}" == "1" ]] && optional+=(tika)
+  [[ "${ENABLE_PORTAINER:-0}" == "1" ]] && optional+=(portainer)
+  [[ "${ENABLE_OPEN_TERMINAL:-0}" == "1" ]] && optional+=(open-terminal)
   backup_dir="${BACKUP_DIR:-${INSTALL_DIR}/backups}"
   timestamp="$(date +%Y%m%d-%H%M%S)"
   target="${backup_dir}/ai-server-${timestamp}.tar.gz"
   tmp="${target}.partial"
   mkdir -p "${backup_dir}"
 
-  log "Холодное резервное копирование: останавливаю веб-интерфейс, OCR, MCP и обе базы Qdrant."
+  log "Холодное резервное копирование: останавливаю основные и включённые дополнительные сервисы."
   # Обязательно пытаемся поднять сервисы даже при ошибке stop/tar/checksum.
-  trap 'dc start qdrant qdrant-1c docling tika 1c-rag open-webui caddy >/dev/null 2>&1 || true' EXIT
-  dc stop caddy open-webui 1c-rag docling tika qdrant qdrant-1c
+  trap "dc start qdrant qdrant-1c 1c-rag open-webui caddy ${optional[*]} >/dev/null 2>&1 || true" EXIT
+  dc stop caddy open-webui 1c-rag qdrant qdrant-1c "${optional[@]}"
   tar --numeric-owner -czf "${tmp}" -C "${INSTALL_DIR}" \
     .env compose.yaml Caddyfile 1c-rag.Dockerfile 1c-rag/config.yaml \
-    src/1c-mcp-rag-agent \
+    open-terminal src/1c-mcp-rag-agent \
     data/open-webui data/qdrant data/qdrant-1c \
+    data/portainer data/open-terminal \
     data/1c-rag/dump data/1c-rag/qdrant_ready data/1c-rag/qdrant_mirror \
     data/1c-rag/exports data/1c-rag/uploads
   mv "${tmp}" "${target}"
   chmod 600 "${target}"
   (cd "${backup_dir}" && sha256sum "$(basename "${target}")" > "ai-server-${timestamp}.sha256")
   chmod 600 "${backup_dir}/ai-server-${timestamp}.sha256"
-  dc start qdrant qdrant-1c docling tika 1c-rag open-webui caddy
+  dc start qdrant qdrant-1c 1c-rag open-webui caddy "${optional[@]}"
   trap - EXIT
   find "${backup_dir}" -maxdepth 1 -type f -name 'ai-server-*.tar.gz' -mtime "+${BACKUP_RETENTION_DAYS:-14}" -delete
   find "${backup_dir}" -maxdepth 1 -type f -name 'ai-server-*.sha256' -mtime "+${BACKUP_RETENTION_DAYS:-14}" -delete
@@ -973,11 +1221,39 @@ mcp_info() {
   printf 'Эти данные доступны только внутри Docker-сети; не публикуйте порт 8100 на хосте.\n'
 }
 
+agent_exec_info() {
+  [[ "${ENABLE_OPEN_TERMINAL:-0}" == "1" ]] || die 'Open Terminal отключён. Установите ENABLE_OPEN_TERMINAL=1 и выполните reconfigure/start.'
+  printf 'Open Terminal URL: http://open-terminal:8000\n'
+  printf 'Authorization: Bearer %s\n' "${OPEN_TERMINAL_API_KEY}"
+  printf 'Подключение: Open WebUI → Settings → Integrations → Machines → Open Terminal.\n'
+  printf 'После подключения ограничьте доступ группой разработчиков через Access.\n'
+}
+
+agent_exec_test() {
+  [[ "${ENABLE_OPEN_TERMINAL:-0}" == "1" ]] || die 'Open Terminal отключён.'
+  open_terminal_health || die 'Open Terminal не отвечает из Open WebUI.'
+  dc exec -T open-terminal oscript -version
+  if [[ "${ONEC_PLATFORM_ENABLED:-0}" == "1" ]]; then
+    dc exec -T open-terminal sh -lc 'command -v 1cv8 || find /opt/1cv8 -name 1cv8 -type f -print -quit'
+  fi
+  echo 'Open Terminal и OneScript: OK'
+}
+
+portainer_info() {
+  [[ "${ENABLE_PORTAINER:-0}" == "1" ]] || die 'Portainer отключён. Установите ENABLE_PORTAINER=1 и выполните reconfigure/start.'
+  printf 'Portainer: https://%s:%s\n' "${PORTAINER_BIND_IP}" "${PORTAINER_PORT}"
+  if [[ "${PORTAINER_BIND_IP}" == "127.0.0.1" || "${PORTAINER_BIND_IP}" == "::1" ]]; then
+    printf 'SSH-туннель с рабочего места: ssh -L %s:127.0.0.1:%s пользователь@сервер\n' "${PORTAINER_PORT}" "${PORTAINER_PORT}"
+    printf 'Затем откройте https://127.0.0.1:%s\n' "${PORTAINER_PORT}"
+  fi
+}
+
 update_stack() {
   backup
   log "Загружаю образы, указанные в .env, пересобираю агент и применяю обновление."
   dc pull
   dc build 1c-rag
+  build_optional_services
   dc up -d --remove-orphans
   wait_ready
   test_api
@@ -1013,6 +1289,7 @@ case "${1:-status}" in
     ;;
   start|up)
     dc build 1c-rag
+    build_optional_services
     dc up -d --remove-orphans
     ;;
   restart)
@@ -1044,6 +1321,15 @@ case "${1:-status}" in
   mcp-info)
     mcp_info
     ;;
+  agent-exec-info)
+    agent_exec_info
+    ;;
+  agent-exec-test)
+    agent_exec_test
+    ;;
+  portainer-info)
+    portainer_info
+    ;;
   update)
     update_stack
     ;;
@@ -1069,7 +1355,7 @@ case "${1:-status}" in
   wait         дождаться готовности сервисов;
   check        полная проверка, включая запрос к модели;
   test         тест OpenAI-совместимого API;
-  logs [name]  журналы: vllm/open-webui/qdrant/docling/tika/qdrant-1c/1c-rag/caddy;
+  logs [name]  журналы: vllm/open-webui/qdrant/docling/tika/qdrant-1c/1c-rag/open-terminal/portainer/caddy;
   start        собрать агент при необходимости и запустить контейнеры;
   restart      принудительно пересоздать контейнеры;
   stop|down    остановить без удаления данных;
@@ -1079,6 +1365,9 @@ case "${1:-status}" in
   1c-status    состояние коллекций агента 1С;
   mcp-test     проверить MCP initialize и Bearer-аутентификацию;
   mcp-info     показать внутренний MCP URL и токен;
+  agent-exec-info  показать параметры подключения Open Terminal;
+  agent-exec-test  проверить Open Terminal, OneScript и необязательную платформу 1С;
+  portainer-info   показать адрес Portainer и вариант SSH-туннеля;
   update       backup + pull + build + запуск + проверка;
   root-cert    извлечь корневой сертификат внутреннего CA Caddy;
   credentials  показать первичные учётные данные, если они ещё в .env;
@@ -1216,13 +1505,14 @@ EOF
 configure() {
   require_root
   check_host
-  mkdir -p "${INSTALL_DIR}"/{data/open-webui,data/qdrant,data/qdrant-1c,data/hf-cache,data/caddy,data/caddy-config,tls,backups,src,1c-rag}
+  mkdir -p "${INSTALL_DIR}"/{data/open-webui,data/qdrant,data/qdrant-1c,data/hf-cache,data/caddy,data/caddy-config,data/portainer,data/open-terminal,tls,backups,src,1c-rag,open-terminal/vendor}
   mkdir -p "${INSTALL_DIR}/data/1c-rag"/{dump,qdrant_ready,qdrant_mirror,exports,uploads,fastembed}
   create_env
   validate_config
   prepare_1c_agent_source
   render_1c_agent
   log "Формирую compose.yaml, Caddyfile и служебные скрипты."
+  render_open_terminal
   render_compose
   render_caddyfile
   render_manage_script
@@ -1249,6 +1539,10 @@ start_stack() {
   dc pull
   log "Собираю 1C RAG Agent из исходников зафиксированного коммита."
   dc build 1c-rag
+  if [[ "${ENABLE_OPEN_TERMINAL:-0}" == "1" ]]; then
+    log "Собираю изолированный Open Terminal с OneScript."
+    dc build open-terminal
+  fi
   log "Проверяю доступность GPU внутри контейнера vLLM."
   docker run --rm --gpus all --entrypoint nvidia-smi "${VLLM_IMAGE}"
   dc up -d --remove-orphans
